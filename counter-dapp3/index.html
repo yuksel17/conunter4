@@ -1,0 +1,165 @@
+
+        
+       <!DOCTYPE html>
+       <html lang="tr">
+       <head>
+         <meta charset="UTF-8" />
+         <title>Counter dApp</title>
+         <script type="module" src="https://cdn.jsdelivr.net/npm/ethers@5.7.2/dist/ethers.esm.min.js"></script>
+         <style>
+           /* Sade ve ekran görüntünüze yakın stil */
+           body { font-family: sans-serif; margin: 30px; }
+           .card { border: 1px solid #ccc; padding: 15px; margin-bottom: 20px; border-radius: 4px; }
+           /* Buton Stilleri */
+           button { padding: 8px 15px; margin-right: 10px; border: 1px solid #aaa; cursor: pointer; border-radius: 4px; }
+           #connect-button { background-color: #4a86f7; color: white; border: none; } /* Mavi "MetaMask'e Bağlan" butonu */
+           /* Diğer düğmeler */
+           #read-button, #inc-button, #dec-button { background-color: #eee; color: #333; }
+         </style>
+       </head>
+       <body>
+         <h1>Counter dApp</h1>
+       
+         <div>
+           <button id="connect-button" onclick="connectMetamask()">MetaMask'e Bağlan</button>
+           <button id="read-button" onclick="readValue()" disabled>Değeri Oku</button>
+           <button id="inc-button" onclick="inc()" disabled>Artır</button>
+           <button id="dec-button" onclick="dec()" disabled>Azalt</button>
+         </div>
+         
+         <br>
+       
+         <div class="card">
+           <p><strong>Hesap:</strong> <span id="account-info">—</span></p>
+           <p><strong>Ağ:</strong> <span id="network-info">—</span></p>
+           <p><strong>Kontrat:</strong> <span id="contract-info">—</span></p>
+         </div>
+       
+         <div class="card">
+           <p><strong>Güncel Değer:</strong> <span id="current-value">—</span></p>
+         </div>
+       
+         <h2>Günlük</h2>
+         <pre id="log">Başlamak için "MetaMask'e Bağlan" butonuna tıklayın.</pre>
+       
+         <script type="module">
+           import { ethers } from "https://cdn.jsdelivr.net/npm/ethers@5.7.2/dist/ethers.esm.min.js";
+       
+           let provider, signer, contract;
+       
+           // Kontrat Adresi
+           const CONTRACT_ADDRESS = "0x74de377f949cC65F694E41F4bcd8D2221F69a72D";
+       
+           // ABI (Hata çözümü için bu tanım zorunludur)
+           const ABI = [
+             { "inputs": [], "name": "decrement", "outputs": [], "stateMutability": "nonpayable", "type": "function" },
+             { "inputs": [], "name": "increment", "outputs": [], "stateMutability": "nonpayable", "type": "function" },
+             { "inputs": [], "name": "count", "outputs": [{ "internalType": "uint256", "name": "", "type": "uint256" }], "stateMutability": "view", "type": "function" },
+             { "inputs": [], "name": "get", "outputs": [{ "internalType": "uint256", "name": "", "type": "uint256" }], "stateMutability": "view", "type": "function" }
+           ];
+       
+           const log = (msg) => {
+             document.getElementById("log").textContent += msg + "\n";
+           };
+       
+           const updateInfo = (address, networkName, contractAddress, value = "—") => {
+             document.getElementById("account-info").textContent = address || "—";
+             document.getElementById("network-info").textContent = networkName || "—";
+             document.getElementById("contract-info").textContent = contractAddress || "—";
+             document.getElementById("current-value").textContent = value;
+           };
+       
+           const setButtonsEnabled = (isEnabled) => {
+             document.getElementById("read-button").disabled = !isEnabled;
+             document.getElementById("inc-button").disabled = !isEnabled;
+             document.getElementById("dec-button").disabled = !isEnabled;
+             document.getElementById("connect-button").disabled = isEnabled;
+           };
+       
+           // MetaMask bağlantısı ve kontrat kurulumu (Buton ile tetiklenir)
+           window.connectMetamask = async function() {
+             try {
+               if (!window.ethereum) {
+                 log("❌ Hata: MetaMask kurulu değil.");
+                 return;
+               }
+       
+               await window.ethereum.request({ method: "eth_requestAccounts" });
+               
+               provider = new ethers.providers.Web3Provider(window.ethereum);
+               signer = provider.getSigner();
+               
+               const address = await signer.getAddress();
+               const network = await provider.getNetwork();
+               
+               if (network.chainId !== 11155111) {
+                 log("⚠️ Uyarı: Lütfen Sepolia ağına geçin.");
+                 updateInfo(address, `${network.name} (Yanlış Ağ)`, CONTRACT_ADDRESS);
+                 setButtonsEnabled(false);
+                 return; 
+               }
+               
+               log(`Bağlandı: ${address}`);
+               log(`Ağ: sepolia (chainId=${network.chainId})`);
+               
+               contract = new ethers.Contract(CONTRACT_ADDRESS, ABI, signer);
+               
+               updateInfo(address, `sepolia (chainId=${network.chainId})`, CONTRACT_ADDRESS);
+               setButtonsEnabled(true); // Butonları etkinleştir
+       
+               await window.readValue(); 
+       
+             } catch (e) {
+               log(`❌ Bağlantı Hatası: ${e.message || "Bilinmeyen Hata"}`);
+               updateInfo("—", "Hata", CONTRACT_ADDRESS);
+               setButtonsEnabled(false);
+             }
+           };
+           
+           // Değer okuma fonksiyonu
+           window.readValue = async function() {
+             try {
+               if (!contract) { log("⚠️ Kontrat bağlantısı yok."); return; }
+               
+               const v = await contract.count(); 
+               document.getElementById("current-value").textContent = v.toString();
+               log(`📖 Güncel Değer: ${v.toString()}`);
+       
+             } catch (e) { 
+               log(`❌ Değer Okuma Hatası (CALL_EXCEPTION): ${e.message}`); 
+               document.getElementById("current-value").textContent = "Hata";
+             }
+           };
+       
+           // Artırma fonksiyonu
+           window.inc = async function() {
+             try {
+               if (!contract) { log("⚠️ Kontrat bağlantısı yok."); return; }
+               const tx = await contract.increment();
+               log(`Gönderildi: ${tx.hash}`);
+               await tx.wait(); 
+               log("✅ Artırma onaylandı!");
+               await window.readValue(); 
+             } catch (e) { log(`❌ Artırma hatası: ${e.message}`); }
+           };
+       
+           // Azaltma fonksiyonu
+           window.dec = async function() {
+             try {
+               if (!contract) { log("⚠️ Kontrat bağlantısı yok."); return; }
+               const tx = await contract.decrement();
+               log(`Gönderildi: ${tx.hash}`);
+               await tx.wait(); 
+               log("✅ Azaltma onaylandı!");
+               await window.readValue(); 
+             } catch (e) { log(`❌ Azaltma hatası: ${e.message}`); }
+           };
+           
+           // Sayfa yüklendiğinde butonları devre dışı bırak
+           window.onload = () => {
+               setButtonsEnabled(false);
+               document.getElementById("connect-button").disabled = false; // Sadece bağlan butonu aktif kalsın
+           };
+         </script>
+       </body>
+       </html>
